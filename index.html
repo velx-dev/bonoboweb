@@ -3,20 +3,172 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080b0e">
   <title>bonobo</title>
   <style>
-    :root { color-scheme: light dark; }
+    :root { color-scheme: dark; }
     body {
       margin: 0;
       min-height: 100vh;
-      display: grid;
-      place-items: center;
+      min-height: 100svh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1.5rem;
+      background: #080b0e;
+      color: #a9d0e6;
       font-family: system-ui, sans-serif;
     }
-    h1 { font-size: clamp(2rem, 8vw, 4rem); font-weight: 600; }
+    #head {
+      display: grid;
+      /* 100 columns by 50 rows: fit whichever of width or height is tighter */
+      font-family: Menlo, Consolas, "DejaVu Sans Mono", "Courier New", monospace;
+      font-size: min(1.6vw, 1.35vh, 14px);
+      -webkit-text-size-adjust: none;
+      text-size-adjust: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #head pre {
+      grid-area: 1 / 1;
+      margin: 0;
+      font: inherit;
+      font-weight: 700;
+      line-height: calc(1ch / 0.6);
+      font-variant-ligatures: none;
+    }
+    h1 { margin: 0; font-size: clamp(1.75rem, 7vw, 3rem); font-weight: 600; }
   </style>
 </head>
 <body>
+  <div id="head" role="img" aria-label="Spinning blue ASCII art monkey head"></div>
   <h1>coming soon...</h1>
+
+  <script>
+    // The head is a small 3D model (a signed distance function) that gets
+    // ray-marched into text. Units: head is about 2 tall, x right, y up, z out of the face.
+    const COLS = 100, ROWS = 50, SPAN = 2.24, WIDTH = SPAN * COLS * 0.6 / ROWS;
+    const FRAMES = 160, FPS = 20, START_YAW = -0.49;
+    const RAMP = ".,:;=+*#%@";
+    const COLORS = ["#23323d", "#2c4150", "#385465", "#46697e", "#568097",
+                    "#6796af", "#74aecf", "#86c2e4", "#9dd5f5", "#ffffff"];
+    const WHITE = COLORS.length - 1;
+    const LIGHT = [-0.704, 0.335, 0.626];
+
+    const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+    const smooth = (a, b, v) => { v = clamp((v - a) / (b - a), 0, 1); return v * v * (3 - 2 * v); };
+    const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k / 4; };
+    const smax = (a, b, k) => -smin(-a, -b, k);
+
+    function ellipsoid(x, y, z, rx, ry, rz) {
+      const a = Math.hypot(x / rx, y / ry, z / rz);
+      const b = Math.hypot(x / (rx * rx), y / (ry * ry), z / (rz * rz));
+      return b < 1e-6 ? -Math.min(rx, ry, rz) : a * (a - 1) / b;
+    }
+
+    const EYE_X = 0.34, EYE_Y = 0.08, EYE_R = 0.175;
+
+    // ear coordinates: across the dish, and out along the way it faces
+    const earWidth = (x, z) => (x - 1.02) * 0.87 - (z + 0.12) * 0.5;
+    const earDepth = (x, z) => (x - 1.02) * 0.5 + (z + 0.12) * 0.87;
+
+    function sdf(x, y, z) {
+      x = Math.abs(x); // the head is symmetric
+      let d = ellipsoid(x, y - 0.1, z + 0.08, 0.9, 0.9, 0.92);            // cranium
+      d = smin(d, ellipsoid(x, y + 0.5, z - 0.32, 0.58, 0.5, 0.58), 0.3) ; // muzzle and jaw
+      d = smax(d, -ellipsoid(x - EYE_X, y - EYE_Y - 0.02, z - 0.9, 0.24, 0.24, 0.22), 0.12) ; // eye sockets
+      // ears: round dishes that flare out from the head and face mostly forward
+      const ew = earWidth(x, z), eu = earDepth(x, z);
+      let ear = ellipsoid(eu, y - 0.02, ew, 0.1, 0.35, 0.28);
+      ear = smax(ear, -ellipsoid(eu - 0.12, y - 0.02, ew - 0.01, 0.14, 0.25, 0.19), 0.04);
+      return smin(d, ear, 0.05);
+    }
+
+    // Brightness of the surface at a point in head space: 0 is black, 2 means white glint.
+    function paint(x, y, z, lit) {
+      const ax = Math.abs(x);
+      if (z < 0.2) { // only the ears get detail this far back: shade the inside of the dish
+        const inside = Math.hypot((y - 0.02) / 0.26, earWidth(ax, z) / 0.2);
+        return ax > 0.8 && earDepth(ax, z) > -0.06 ? lit * (0.5 + 0.5 * smooth(0.75, 1.05, inside)) : lit;
+      }
+      const ex = ax - EYE_X, ey = y - EYE_Y, er = Math.hypot(ex, ey);
+      if (er < EYE_R) return 0;
+      if (er < EYE_R + 0.045) {
+        const a = Math.atan2(ey, ex);
+        if (a > -0.2 && a < 3.4 && Math.sin(a * 9) > -0.55) return 2; // broken glint over the top
+        if (a < -2.2 && Math.sin(a * 9) > 0) return 2;                // and a little on the lower edge
+      }
+      lit *= 0.6 + 0.4 * smooth(EYE_R, EYE_R + 0.13, er);
+
+      // nostrils: two slits slanting down and outwards
+      const t = clamp(((ax - 0.085) * 0.09 - (y + 0.29) * 0.06) / 0.0117, 0, 1);
+      if (Math.hypot(ax - 0.085 - 0.09 * t, y + 0.29 + 0.06 * t) < 0.03) return 0;
+
+      // mouth: thin dark line, corners up, with a lit lower lip
+      const my = y + 0.739 - 0.045 * smooth(0.26, 0.36, ax);
+      if (ax < 0.36 && Math.abs(my) < 0.024) return 0;
+      if (ax < 0.32 && my < 0 && my > -0.08) return Math.min(1, lit * 1.25 + 0.3);
+      return lit;
+    }
+
+    function render(yaw) {
+      const c = Math.cos(yaw), s = Math.sin(yaw);
+      const lx = c * LIGHT[0] - s * LIGHT[2], ly = LIGHT[1], lz = s * LIGHT[0] + c * LIGHT[2];
+      const layers = COLORS.map(() => new Array(ROWS * (COLS + 1)).fill(" "));
+      for (let r = 0; r < ROWS; r++) {
+        const y = (0.5 - (r + 0.5) / ROWS) * SPAN;
+        for (const l of layers) l[r * (COLS + 1) + COLS] = "\n";
+        for (let q = 0; q < COLS; q++) {
+          const vx = ((q + 0.5) / COLS - 0.5) * WIDTH;
+          const reach = 1.75 - vx * vx - y * y;
+          if (reach <= 0) continue;
+          let vz = Math.sqrt(reach), hit = false, x, z;
+          for (let i = 0; i < 48 && vz > -1.3; i++) {
+            x = c * vx - s * vz; z = s * vx + c * vz;
+            const d = sdf(x, y, z);
+            if (d < 0.004) { hit = true; break; }
+            vz -= d * 0.85;
+          }
+          if (!hit) continue;
+          const e = 0.01, d0 = sdf(x, y, z);
+          const nx = sdf(x + e, y, z) - d0, ny = sdf(x, y + e, z) - d0, nz = sdf(x, y, z + e) - d0;
+          const diffuse = (nx * lx + ny * ly + nz * lz) / (Math.hypot(nx, ny, nz) || 1);
+          const v = paint(x, y, z, 0.24 + 0.76 * clamp(diffuse, 0, 1) ** 0.9);
+          if (v === 0) continue;
+          const shade = v > 1 ? WHITE : clamp(Math.floor(v * WHITE), 0, WHITE - 1);
+          const ch = v > 1 ? "@" : RAMP[clamp(Math.floor(v * RAMP.length), 0, RAMP.length - 1)];
+          layers[shade][r * (COLS + 1) + q] = ch;
+        }
+      }
+      return layers.map(l => l.join(""));
+    }
+
+    // One <pre> per color, stacked, so each frame is only a few text updates.
+    const head = document.getElementById("head");
+    const pres = COLORS.map(color => {
+      const pre = document.createElement("pre");
+      pre.style.color = color;
+      pre.setAttribute("aria-hidden", "true");
+      return head.appendChild(pre);
+    });
+
+    const cache = []; // each angle is rendered once, then replayed
+    function show(i) {
+      const frame = cache[i] ??= render(START_YAW + i / FRAMES * Math.PI * 2);
+      frame.forEach((text, k) => { pres[k].textContent = text; });
+    }
+
+    show(0);
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      let start, last = 0;
+      requestAnimationFrame(function tick(now) {
+        start ??= now;
+        const i = Math.floor((now - start) / 1000 * FPS) % FRAMES;
+        if (i !== last) show(last = i);
+        requestAnimationFrame(tick);
+      });
+    }
+  </script>
 </body>
 </html>
