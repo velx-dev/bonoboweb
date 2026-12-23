@@ -70,6 +70,12 @@
       0%, 100% { transform: translateY(0.09em) rotate(-1.5deg); }
       50% { transform: translateY(-0.09em) rotate(1.5deg); }
     }
+    /* PC-sized screens: keep it compact in the middle of the page */
+    @media (min-width: 768px) {
+      body { gap: 1rem; }
+      #head { font-size: min(1.35vh, 8px); }
+      h1 { font-size: 2.5rem; }
+    }
     @media (prefers-reduced-motion: reduce) {
       h1 .letter { animation: none; }
     }
