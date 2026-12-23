@@ -34,6 +34,17 @@
       color: #a9d0e6;
       font-family: system-ui, sans-serif;
     }
+    #rain {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100vh;
+      height: 100lvh;
+      z-index: -1;
+      opacity: 0.32;
+      pointer-events: none;
+    }
     /* The characters are pale shades on black; the sliding gradient multiplies color into them,
        and "lighten" makes the black disappear into the page. */
     #head {
@@ -163,6 +174,7 @@
   </style>
 </head>
 <body>
+  <canvas id="rain" aria-hidden="true"></canvas>
   <div id="head" role="img" aria-label="Spinning blue ASCII art monkey head"></div>
   <h1>coming soon...</h1>
   <a id="discord" href="https://discord.gg/BxAp6rjcj3" target="_blank" rel="noopener"><pre aria-hidden="true"><code></code></pre><span>join discord</span></a>
@@ -258,6 +270,7 @@
     function render(yaw) {
       const c = Math.cos(yaw), s = Math.sin(yaw);
       const lx = c * LIGHT[0] - s * LIGHT[2], ly = LIGHT[1], lz = s * LIGHT[0] + c * LIGHT[2];
+      const spans = []; // first and last column the head covers in each row
       const layers = COLORS.map(() => new Array(ROWS * (COLS + 1)).fill(" "));
       for (let r = 0; r < ROWS; r++) {
         const y = (0.5 - (r + 0.5) / ROWS) * SPAN;
@@ -274,6 +287,7 @@
             vz -= d * 0.85;
           }
           if (!hit) continue;
+          (spans[r] ??= [q, q])[1] = q;
           const e = 0.01, d0 = sdf(x, y, z);
           const nx = sdf(x + e, y, z) - d0, ny = sdf(x, y + e, z) - d0, nz = sdf(x, y, z + e) - d0;
           const diffuse = (nx * lx + ny * ly + nz * lz) / (Math.hypot(nx, ny, nz) || 1);
@@ -284,7 +298,7 @@
           layers[shade][r * (COLS + 1) + q] = ch;
         }
       }
-      return layers.map(l => l.join(""));
+      return { layers: layers.map(l => l.join("")), spans };
     }
 
     // One <pre> per color, stacked, so each frame is only a few text updates.
@@ -297,9 +311,11 @@
     });
 
     const cache = []; // each angle is rendered once, then replayed
+    let spans;
     function show(i) {
       const frame = cache[i] ??= render(START_YAW + i / FRAMES * Math.PI * 2);
-      frame.forEach((text, k) => { pres[k].textContent = text; });
+      spans = frame.spans;
+      frame.layers.forEach((text, k) => { pres[k].textContent = text; });
     }
 
     // Slow diagonal waves of the same characters, behind the button label.
@@ -316,16 +332,62 @@
       waves.textContent = out;
     }
 
+    // Matrix rain: one drop per column, falling a whole character at a time.
+    const GLYPHS = "ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ0123456789=+*#%@";
+    const CELL = 16;
+    const rain = document.getElementById("rain"), ctx = rain.getContext("2d");
+    let drops = [], area;
+    function sizeRain() {
+      const w = rain.clientWidth, h = rain.clientHeight, scale = Math.min(devicePixelRatio, 2);
+      rain.width = w * scale;
+      rain.height = h * scale;
+      ctx.scale(scale, scale);
+      ctx.font = `700 ${CELL - 2}px Menlo, Consolas, monospace`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      area = { w, h, x: head.offsetLeft, y: head.offsetTop, cw: head.offsetWidth / COLS, ch: head.offsetHeight / ROWS };
+      while (drops.length < Math.ceil(w / CELL)) {
+        drops.push({ speed: 4 + Math.random() * 6, length: 8 + Math.floor(Math.random() * 16), offset: Math.random() * 1000 });
+      }
+    }
+    function showRain(t) {
+      const { w, h, x, y, cw, ch } = area, rows = Math.ceil(h / CELL);
+      ctx.clearRect(0, 0, w, h);
+      for (let c = 0; c * CELL < w; c++) {
+        const { speed, length, offset } = drops[c];
+        const tip = Math.floor((t * speed + offset) % (rows + length + 6));
+        for (let k = 0; k < length; k++) {
+          const row = tip - k;
+          if (row < 0 || row >= rows) continue;
+          ctx.globalAlpha = 1 - k / length;
+          ctx.fillStyle = k === 0 ? "#a9dcfa" : k < 3 ? "#6fb5e0" : "#4b93c4";
+          // each spot keeps its character for a while, then swaps it
+          const swap = Math.floor(t * 0.7 + (c * 7 + row * 13) % 10 / 10);
+          const noise = Math.sin(c * 127.1 + row * 311.7 + swap * 74.7) * 43758.5;
+          ctx.fillText(GLYPHS[Math.floor((noise - Math.floor(noise)) * GLYPHS.length)], (c + 0.5) * CELL, (row + 0.5) * CELL);
+        }
+      }
+      // the head is solid, so nothing shows through it
+      spans.forEach(([a, b], r) => ctx.clearRect(x + (a - 1) * cw, y - scrollY + r * ch - 1, (b - a + 3) * cw, ch + 2));
+    }
+    let now = 0;
+    new ResizeObserver(() => { sizeRain(); showRain(now); }).observe(rain);
+
     show(0);
     showWaves(0);
+    sizeRain();
+    showRain(0);
+    document.fonts.ready.then(() => { sizeRain(); showRain(now); });
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
       let start, last = 0;
-      requestAnimationFrame(function tick(now) {
-        start ??= now;
-        const i = Math.floor((now - start) / 1000 * FPS) % FRAMES;
+      requestAnimationFrame(function tick(ms) {
+        start ??= ms;
+        now = (ms - start) / 1000;
+        const i = Math.floor(now * FPS) % FRAMES;
         if (i !== last) {
           show(last = i);
-          if (i % 2 === 0) showWaves((now - start) / 1000);
+          showRain(now);
+          if (i % 2 === 0) showWaves(now);
         }
         requestAnimationFrame(tick);
       });
