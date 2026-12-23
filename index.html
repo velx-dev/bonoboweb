@@ -13,7 +13,14 @@
       font-weight: 700;
       font-display: swap;
     }
-    :root { color-scheme: dark; }
+    :root {
+      color-scheme: dark;
+      /* Metallic blue that repeats every 6em across. 5.196em is 6em * sin(120deg),
+         which makes the diagonal tile without a seam. */
+      --metal: repeating-linear-gradient(120deg,
+        #2a6590 0, #4b93c4 0.8em, #a9dcfa 1.5em, #f4fbff 1.75em, #8ccbf0 2em,
+        #3d83b3 2.7em, #2a6590 3.3em, #6fb5e0 4em, #c4e8fc 4.3em, #5ba3d2 4.6em, #2a6590 5.196em);
+    }
     body {
       margin: 0;
       min-height: 100vh;
@@ -50,14 +57,11 @@
       font: 700 clamp(2.25rem, 10vw, 4rem)/1.3 Fredoka, system-ui, sans-serif;
       white-space: pre;
     }
-    /* Every letter shows its own slice (--x) of one gradient that repeats every 6em.
-       5.196em is 6em * sin(120deg), which makes the diagonal tile without a seam. */
+    /* Every letter shows its own slice (--x) of the one gradient. */
     h1 .letter {
       display: inline-block;
       color: transparent;
-      background: repeating-linear-gradient(120deg,
-        #2a6590 0, #4b93c4 0.8em, #a9dcfa 1.5em, #f4fbff 1.75em, #8ccbf0 2em,
-        #3d83b3 2.7em, #2a6590 3.3em, #6fb5e0 4em, #c4e8fc 4.3em, #5ba3d2 4.6em, #2a6590 5.196em);
+      background: var(--metal);
       background-size: 6em 100%;
       background-position-x: var(--x);
       -webkit-background-clip: text;
@@ -70,20 +74,70 @@
       0%, 100% { transform: translateY(0.09em) rotate(-1.5deg); }
       50% { transform: translateY(-0.09em) rotate(1.5deg); }
     }
+    #discord {
+      position: relative;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      box-sizing: border-box;
+      min-height: 3.5rem;
+      padding: 0.5rem 2.5rem;
+      border: 3px solid transparent;
+      border-radius: 999px;
+      background: linear-gradient(#0a1219, #0a1219) padding-box, var(--metal) border-box;
+      background-size: auto, 6em 100%;
+      color: #f4fbff;
+      font: 700 1.375rem/1 Fredoka, system-ui, sans-serif;
+      text-decoration: none;
+      -webkit-tap-highlight-color: transparent;
+      animation: ring 12s linear infinite;
+      transition: transform 0.2s, box-shadow 0.2s;
+    }
+    @keyframes ring { from { background-position: 0 0, 0 0; } to { background-position: 0 0, 6em 0; } }
+    #discord pre {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      margin: 0;
+      transform: translate(-50%, -50%);
+      font: 700 7px Menlo, Consolas, "DejaVu Sans Mono", "Courier New", monospace;
+      line-height: calc(1ch / 0.6);
+      font-variant-ligatures: none;
+      -webkit-text-size-adjust: none;
+      text-size-adjust: none;
+      color: #4b93c4;
+      transition: color 0.2s;
+    }
+    #discord span {
+      position: relative;
+      /* dark halo so the label stays readable over the characters */
+      text-shadow: 0 0 4px #0a1219, 0 0 4px #0a1219, 0 0 8px #0a1219, 0 0 8px #0a1219, 0 0 14px #0a1219;
+    }
+    #discord:hover { transform: scale(1.05); box-shadow: 0 0 28px #4b93c466; }
+    #discord:hover pre { color: #86c2e4; }
+    #discord:active { transform: scale(0.97); }
+    #discord:focus-visible { outline: 3px solid #f4fbff; outline-offset: 4px; }
+
     /* PC-sized screens: keep it compact in the middle of the page */
     @media (min-width: 768px) {
       body { gap: 1rem; }
       #head { font-size: min(1.35vh, 8px); }
       h1 { font-size: 2.5rem; }
     }
+    /* Phones held sideways: shrink the head so everything fits */
+    @media (max-height: 500px) {
+      body { gap: 0.5rem; }
+      #head { font-size: min(1.6vw, 1vh); }
+    }
     @media (prefers-reduced-motion: reduce) {
-      h1 .letter { animation: none; }
+      h1 .letter, #discord { animation: none; transition: none; }
     }
   </style>
 </head>
 <body>
   <div id="head" role="img" aria-label="Spinning blue ASCII art monkey head"></div>
   <h1>coming soon...</h1>
+  <a id="discord" href="https://discord.gg/BxAp6rjcj3" target="_blank" rel="noopener"><pre aria-hidden="true"></pre><span>join discord</span></a>
 
   <script>
     // Split the heading into letters so they can ripple; screen readers still get the whole phrase.
@@ -220,13 +274,31 @@
       frame.forEach((text, k) => { pres[k].textContent = text; });
     }
 
+    // Slow diagonal waves of the same characters, behind the button label.
+    const waves = document.querySelector("#discord pre");
+    function showWaves(t) {
+      let out = "";
+      for (let r = 0; r < 9; r++) {
+        for (let q = 0; q < 64; q++) {
+          const v = 0.5 + 0.3 * Math.sin(q * 0.2 + r * 0.45 - t) + 0.2 * Math.sin(q * 0.11 - r * 0.6 + t * 0.6);
+          out += RAMP[clamp(Math.floor(v * RAMP.length), 0, RAMP.length - 1)];
+        }
+        out += "\n";
+      }
+      waves.textContent = out;
+    }
+
     show(0);
+    showWaves(0);
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
       let start, last = 0;
       requestAnimationFrame(function tick(now) {
         start ??= now;
         const i = Math.floor((now - start) / 1000 * FPS) % FRAMES;
-        if (i !== last) show(last = i);
+        if (i !== last) {
+          show(last = i);
+          if (i % 2 === 0) showWaves((now - start) / 1000);
+        }
         requestAnimationFrame(tick);
       });
     }
